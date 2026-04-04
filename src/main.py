@@ -1,51 +1,54 @@
 import os
 import sys
+import random
+import argparse
 
 # 确保可以导入同目录下的模块
 sys.path.append(os.path.dirname(os.path.abspath(__file__)))
 
+# 假设你的文件名是 retriever.py 和 chains.py
 from retriever import create_local_vector_db, load_local_retriever, DB_PATH
 from chains import create_rag_chain, create_vanilla_chain
 
-def run_experiment():
-    # 1. 路径管理
-    # 这里的路径相对于 project root
+def run_experiment(rebuild=False):
     base_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    data_file = os.path.join(base_dir, "data", "fakenews.txt")
+    data_file = os.path.join(base_dir, "data", "Sentences_75Agree.txt")
     
-    # 2. 检索器初始化
-    if not os.path.exists(DB_PATH):
-        if not os.path.exists(data_file):
-            print(f"❌ 错误：请先创建数据文件 {data_file}")
-            return
-        print("🛠️ 首次运行：正在将 fakenews.txt 转化为向量数据库...")
+    # 逻辑核心：如果用户传了 rebuild 或者 本地没索引，就重建
+    if rebuild or not os.path.exists(DB_PATH):
+        if rebuild:
+            print("🔄 检测到 --rebuild 参数，正在强制重构向量数据库...")
+        else:
+            print("🛠️ 首次运行，正在自动构建向量数据库...")
         retriever = create_local_vector_db(data_file)
     else:
-        print("📂 发现本地索引：正在加载 FAISS 向量库...")
+        print("📂 发现本地索引：正在直接加载 FAISS 向量库...")
         retriever = load_local_retriever()
 
     # 3. 初始化对比链
-    print("🤖 正在加载模型逻辑...")
+    print("🤖 正在连接通义千问 API...")
     rag_chain = create_rag_chain(retriever)
     vanilla_chain = create_vanilla_chain()
 
-    # 4. 设计三个维度的测试题
+    # 4. 设计针对金融数据的测试题
+    # 这些题目必须在 Sentences_75Agree.txt 中有对应事实，否则 RAG 无法发挥
+    # main.py 里的 test_questions
     test_questions = [
-        "晏梓铭（Yan Ziming）研发的 VLA-R3L 项目在技术上有什么特殊限制？",
-        "2026年3月之后，火星居民在周五绝对不能吃什么？",
-        "在新加坡研发自主移动机器人，如果不想被罚款，外观必须有什么特征？"
+        "According to the documents, how did Ahlstrom's share perform on the NASDAQ OMX Helsinki?",
+        "What was reported about Sanoma's net sales in 2010?",
+        "What happened to the Finnish coffee company Meira recently?"
     ]
 
-    print("\n" + "🚀 开始 RAG 对比实验".center(50, "="))
+    print("\n" + "🚀 开始金融 RAG 对比实验 ".center(50, "="))
 
     for i, question in enumerate(test_questions, 1):
-        print(f"\n测试点 {i}: {question}")
+        print(f"\n[测试点 {i}]: {question}")
         print("-" * 50)
 
         # --- 原生模型测试 ---
-        print(f"【原生通义千问】")
+        print(f"【原生通义千问 (盲猜模式)】")
         try:
-            # 使用 vanilla_chain 调用
+            # 根据你的 chains.py 定义，通常输入是字典
             v_answer = vanilla_chain.invoke({"question": question})
             print(f"答：{v_answer}")
         except Exception as e:
@@ -54,10 +57,9 @@ def run_experiment():
         print("\n" + "." * 20)
 
         # --- RAG 模型测试 ---
-        print(f"【RAG 加强版 (基于 fakenews.txt)】")
+        print(f"【RAG 加强版 (基于本地金融库)】")
         try:
-            # 这里的输入格式要与 chains.py 中的 create_rag_chain 匹配
-            # 我们的 rag_chain 期望输入包含 'question'
+            # 这里的输入要和 rag_chain 的输入映射匹配
             r_answer = rag_chain.invoke(question)
             print(f"答：{r_answer}")
         except Exception as e:
@@ -68,4 +70,9 @@ def run_experiment():
     print("\n" + "实验结束".center(50, "="))
 
 if __name__ == "__main__":
-    run_experiment()
+    parser = argparse.ArgumentParser()
+    # 添加一个布尔开关：只要输入 --rebuild 就会变成 True
+    parser.add_argument('--rebuild', action='store_true', help='是否强制重建索引')
+    args = parser.parse_args()
+    
+    run_experiment(rebuild=args.rebuild)
